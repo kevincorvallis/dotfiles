@@ -69,12 +69,18 @@ RECONCILE_SCHEMA = {
     "limitations": ["What these text-only reviews do not establish"],
 }
 DENIED_TOOLS = ["Shell(*)", "Write(**)", "Read(**)", "WebFetch(*)", "Mcp(*:*)"]
-# Cursor 2026.10.22 lists a legacy display name but reports a parameterized
-# display name at runtime (model manager + format-param-summary). This exact
-# mapping was observed in a pinned live run; it does not attest backend identity.
+# Cursor lists legacy display names but reports parameterized display names
+# at runtime (model manager + format-param-summary). These exact mappings were
+# observed in pinned runs and checked against each installed CLI's display path.
+# Keep CLI version, requested ID, catalogue label, and runtime label pinned.
+# A display mapping does not attest backend identity, context, or retention.
 KNOWN_RUNTIME_LABELS = {
     ("2026.10.22-27dcf5f", "claude-opus-5-5-medium", "claude opus 5.5 1m"):
         {"claude opus 5.5 300k medium"},
+    ("2026.11.22-e9042b2", "claude-fable-5-2-high", "claude fable 5.2 1m (no zdr)"):
+        {"claude fable 5.2 300k high"},
+    ("2026.11.22-e9042b2", "gemini-4-carbon-high", "gemini 4 carbon  high"):
+        {"gemini 4 carbon 300k high"},
 }
 
 
@@ -418,8 +424,15 @@ def reviewer(binary, name, model, model_label, prompt, workspace, output, timeou
         if meta["model_verification"] == "known_runtime_label":
             meta["model_label_note"] = (
                 "Cursor's catalogue labels this selection " + model_label + "; this CLI version reports "
-                + init["model"] + ". The exact runtime label is a verified CLI display mapping, "
-                "not independent proof of backend identity or a 1M-token context window.")
+                + init["model"] + ". This exact, version-scoped CLI display mapping is "
+                "not independent proof of backend identity or context-window capacity. "
+                "The catalogue and runtime context labels remain separate evidence.")
+            meta["unverified_model_properties"] = ["backend_identity", "context_window_capacity",
+                                                   "data_retention_policy"]
+            if "(NO ZDR)" in model_label and "(NO ZDR)" not in init["model"]:
+                meta["model_label_note"] += (
+                    " The catalogue includes NO ZDR; the runtime label omits it. "
+                    "This mapping does not verify or change the data-retention policy.")
         if init.get("result_model") and model_verification(init["result_model"], model, model_label, version) == "unverified_runtime_label":
             meta["model_verification"] = "terminal_result_model_mismatch"
             raise ValueError("Terminal result reports a different model; refusing ambiguous provenance")

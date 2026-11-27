@@ -119,6 +119,11 @@ source inspection and tests; agreement alone is not proof. Modes are `design` (d
 `planning`, `ui`, `adversarial`, and `code`. UI reviews receive text/DOM excerpts and
 written observations only; screenshot pixels are not transmitted to either reviewer.
 
+Cursor can list a legacy name and report a different display name for the same requested ID.
+The runner accepts only exact mappings tied to a checked CLI version; unknown labels still fail.
+Reports preserve both names and disclose differences in context and privacy labels.
+A display mapping does not verify backend identity, context capacity, or data retention.
+
 ## Finder Favorites
 
 The personal folder list is saved in `.config/finder/favorites.txt`. After bootstrap,
