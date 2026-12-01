@@ -30,6 +30,7 @@ Keep the clone at `~/code/personal/dotfiles`: `$DOTFILES` and the `edit` alias d
 | `.config/espanso/config/*.yml`, `.config/espanso/match/*.yml` | `~/Library/Application Support/espanso/` |
 | `.config/sublime/User/` | `~/Library/Application Support/Sublime Text/Packages/User/` |
 | `.config/agents/*.md` (shared agent rules: writing, PR descriptions) | not deployed alone; built into the next three rows wherever a file has an `<!-- include: .config/agents/NAME.md -->` line |
+| `.config/agents/skills/` (shared agent skills, e.g. `kevin-voice`) | `~/.claude/skills/` and `~/.codex/skills/` (Cursor reads both) |
 | `.config/claude/` (settings, CLAUDE.md, agents, commands, rules, skills, output-styles, hooks, scripts) | `~/.claude/`; `~/.claude/CLAUDE.local.md`, if it exists, is appended to `CLAUDE.md` |
 | `.config/codex/AGENTS.md`, `.config/codex/skills/` | `~/.codex/`; `~/.codex/AGENTS.local.md`, if it exists, is appended to `AGENTS.md` |
 | `.config/cursor/skills/` | `~/.cursor/skills/` |
