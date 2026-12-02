@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# agent-prune — delete idle Claude Code and Codex chat logs. Deleted logs cannot be recovered.
+#
+# Usage: agent-prune [check|run]
+#   check  (default) Report what `run` would delete. Changes nothing.
+#   run    Delete those files. Each file's age is checked again just before it goes.
+#
+# What goes: files not written for PRUNE_DAYS days, and only these:
+#   ~/.claude/projects/<project>/<session>.jsonl
+#   ~/.claude/projects/<project>/<session>/subagents/**/<agent>.jsonl, with its .meta.json and .prefix.json
+#   ~/.claude/projects/<project>/<session>/tool-results/*
+#   ~/.codex/archived_sessions/rollout-*.jsonl
+# Never touched: memory/, custom-title.json, workflows/, plugin folders, *.desktop-released.json,
+# folders of any kind, and ~/.codex/sessions (`codex resume` reads those).
+# Claude Code's own sweep (cleanupPeriodDays, desktopSessionCleanupPeriodDays) covers main session
+# files too; this script adds the Codex archive and old subagent logs inside long-running sessions.
+#
+# Knobs (env): PRUNE_DAYS=30
+#   CLAUDE_PROJECTS  default ~/.claude/projects        (tests override these two)
+#   CODEX_ARCHIVED   default ~/.codex/archived_sessions
+#
+# Schedule: launchagents/com.kevincorvallis.agent-prune.plist runs `run` daily.
+# Log: ~/Library/Logs/agent-prune.log.
+
+set -uo pipefail
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+
+PRUNE_DAYS="${PRUNE_DAYS:-30}"
+CLAUDE_PROJECTS="${CLAUDE_PROJECTS:-$HOME/.claude/projects}"
+CODEX_ARCHIVED="${CODEX_ARCHIVED:-$HOME/.codex/archived_sessions}"
+UUID='????????-????-????-????-????????????'
+
+MODE="${1:-check}"
+case "$MODE" in
+	check | run) ;;
+	-h | --help) sed -n '2,23p' "$0"; exit 0 ;;
+	*) echo "unknown mode: $MODE (check or run)" >&2; exit 64 ;;
+esac
+
+gb() { awk -v b="$1" 'BEGIN{printf "%.2f GB", b/1073741824}'; }
+
+# Print "<group>\t<path>" for every file that would go.
+candidates() {
+	local f s
+	if [ -d "$CLAUDE_PROJECTS" ]; then
+		find "$CLAUDE_PROJECTS" -mindepth 2 -maxdepth 2 -type f -name "$UUID.jsonl" -mtime +"$PRUNE_DAYS" |
+			sed 's/^/claude-sessions	/'
+		find "$CLAUDE_PROJECTS" -mindepth 4 -type f -path "*/$UUID/subagents/*" -name '*.jsonl' -mtime +"$PRUNE_DAYS" |
+			while IFS= read -r f; do
+				# siblings first: `run` judges them by their .jsonl, which must still exist then
+				for s in "${f%.jsonl}.meta.json" "${f%.jsonl}.prefix.json"; do
+					[ -f "$s" ] && printf 'claude-subagents\t%s\n' "$s"
+				done
+				printf 'claude-subagents\t%s\n' "$f"
+			done
+		find "$CLAUDE_PROJECTS" -mindepth 4 -maxdepth 4 -type f -path "*/$UUID/tool-results/*" -mtime +"$PRUNE_DAYS" |
+			sed 's/^/claude-tool-results	/'
+	fi
+	if [ -d "$CODEX_ARCHIVED" ]; then
+		find "$CODEX_ARCHIVED" -maxdepth 1 -type f -name 'rollout-*.jsonl' -mtime +"$PRUNE_DAYS" |
+			sed 's/^/codex-archived	/'
+	fi
+	return 0
+}
+
+sizes() { tr '\n' '\0' | xargs -0 stat -f %z 2> /dev/null | awk '{s+=$1} END{print s+0}'; }
+
+LIST=$(mktemp "${TMPDIR:-/tmp}/agent-prune.XXXXXX") || exit 1
+trap 'rm -f "$LIST"' EXIT
+candidates > "$LIST"
+
+echo "=== agent-prune $MODE $(date '+%F %T') ==="
+echo "idle > $PRUNE_DAYS days:"
+awk -F'\t' '{print $1}' "$LIST" | sort | uniq -c | while read -r n g; do
+	printf '  %-20s %6d files  %s\n' "$g" "$n" "$(gb "$(awk -F'\t' -v g="$g" '$1==g{print $2}' "$LIST" | sizes)")"
+done
+total=$(awk -F'\t' '{print $2}' "$LIST" | sizes)
+echo "  total: $(gb "$total")"
+
+if [ "$MODE" = check ]; then exit 0; fi
+
+# A sibling .meta.json can be newer than its .jsonl, so the age check below uses the group's
+# .jsonl for subagent siblings and the file itself for everything else.
+cutoff=$(($(date +%s) - PRUNE_DAYS * 86400))
+gone=0 kept=0 bytes=0
+while IFS="	" read -r _ f; do
+	[ -f "$f" ] || continue
+	case "$f" in
+		*.meta.json) ref="${f%.meta.json}.jsonl" ;;
+		*.prefix.json) ref="${f%.prefix.json}.jsonl" ;;
+		*) ref=$f ;;
+	esac
+	# no .jsonl to judge by: go by the file itself
+	[ -f "$ref" ] || ref=$f
+	if [ "$(stat -f %m "$ref")" -ge "$cutoff" ]; then kept=$((kept + 1)); continue; fi
+	size=$(stat -f %z "$f")
+	if rm -f "$f"; then gone=$((gone + 1)); bytes=$((bytes + size)); else echo "could not delete $f" >&2; fi
+done < "$LIST"
+
+echo "deleted $gone files, $(gb "$bytes")$([ "$kept" -gt 0 ] && echo "; $kept written since listing, kept")"
+echo "=== agent-prune end $(date '+%F %T') ==="

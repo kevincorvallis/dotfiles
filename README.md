@@ -22,7 +22,7 @@ Keep the clone at `~/code/personal/dotfiles`: `$DOTFILES` and the `edit` alias d
 | Repo path | Deployed to |
 |---|---|
 | `.zshrc` `.exports` `.aliases` `.functions` `.gitconfig` `.gitignore` `.vimrc` `.vim/` `.tmux.conf` `.curlrc` `.inputrc` `.hushlogin` | `~/` |
-| `bin/` (agent-sessions, cheatsheet, cross-review, disk-clean, finder-favorites, harness-repair, obsidian-sync, prose-lint) | `~/bin/` |
+| `bin/` (agent-prune, agent-sessions, cheatsheet, cross-review, disk-clean, finder-favorites, harness-repair, obsidian-sync, prose-lint) | `~/bin/` |
 | `.config/ghostty/config`, plus `hosts/<LocalHostName>` if it exists | `~/Library/Application Support/com.mitchellh.ghostty/config` |
 | `.config/aerospace/`, `.config/starship/`, `.config/atuin/` | `~/.config/…` |
 | `.config/karabiner/karabiner.json` (only if absent: Karabiner rewrites it) | `~/.config/karabiner/` |
