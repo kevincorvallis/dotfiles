@@ -314,11 +314,13 @@ deploy_built .config/claude/CLAUDE.md "$HOME/.claude/CLAUDE.md" "$HOME/.claude/C
 for d in agents commands rules skills scripts output-styles; do
 	install_tree ".config/claude/$d" "$HOME/.claude/$d"
 done
+install_tree .config/agents/skills "$HOME/.claude/skills"
 install_tree .config/claude/hooks "$HOME/.claude/hooks" '*.sh'
 
 section "Codex (~/.codex)"
 deploy_built .config/codex/AGENTS.md "$HOME/.codex/AGENTS.md" "$HOME/.codex/AGENTS.local.md"
 install_tree .config/codex/skills "$HOME/.codex/skills"
+install_tree .config/agents/skills "$HOME/.codex/skills"
 
 section "Cursor skills (~/.cursor/skills)"
 if [ -d .config/cursor/skills ]; then

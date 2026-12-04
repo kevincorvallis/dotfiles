@@ -485,6 +485,11 @@ deploy_map() {
 			.config/claude/settings.json | .config/claude/AGENT-GRAPH.md) d=".claude/${f#.config/claude/}" ;;
 			.config/claude/agents/* | .config/claude/commands/* | .config/claude/rules/* | .config/claude/skills/* | .config/claude/hooks/* | .config/claude/scripts/* | .config/claude/output-styles/*) d=".claude/${f#.config/claude/}" ;;
 			.config/codex/skills/*) d=".codex/skills/${f#.config/codex/skills/}" ;;
+			.config/agents/skills/*)
+				printf '%s\t%s\n' "$f" ".claude/skills/${f#.config/agents/skills/}"
+				printf '%s\t%s\n' "$f" ".codex/skills/${f#.config/agents/skills/}"
+				continue
+				;;
 			.config/mcp/*) d=".local/share/mcp/${f#.config/mcp/}" ;;
 			*) continue ;;
 		esac
@@ -545,7 +550,9 @@ bin/prose-lint
 .claude/settings.json
 .claude/CLAUDE.md
 .claude/hooks/pre-bash-guard.sh
+.claude/skills/kevin-voice/SKILL.md
 .codex/AGENTS.md
+.codex/skills/kevin-voice/SKILL.md
 .codex/skills/thanos/SKILL.md
 .cursor/skills/plain-writing/SKILL.md
 Library/Application Support/com.mitchellh.ghostty/config

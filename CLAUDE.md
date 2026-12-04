@@ -24,6 +24,7 @@ An explicit allowlist. Identical files are left alone. A file that differs is mo
 - `.config/codex/AGENTS.md` goes to `~/.codex/AGENTS.md` and `.config/codex/skills/` to `~/.codex/skills/`; other Codex files and local skills are preserved. Cross-model review also needs Cursor CLI installed and signed in on each Mac (SETUP.md step 8).
 - `.config/cursor/skills/` goes to `~/.cursor/skills/`; other local skills are preserved.
 - `.config/agents/*.md` hold the shared agent rules (writing, PR descriptions) and are not deployed alone. `.config/claude/CLAUDE.md`, `.config/codex/AGENTS.md` and the Cursor skills are built: each `<!-- include: REPO/PATH -->` line becomes that file. Then `~/.claude/CLAUDE.local.md` or `~/.codex/AGENTS.local.md` is appended when it exists.
+- `.config/agents/skills/` holds shared skills deployed to both `~/.claude/skills/` and `~/.codex/skills/` (Cursor discovers both).
 - `.config/mcp/*` goes to `~/.local/share/mcp/`.
 - `launchagents/*.plist` go to `~/Library/LaunchAgents/` only with `--launchagents`. `__HOME__` becomes `$HOME`, and launchctl reloads any agent that changed or isn't loaded.
 - Never deployed: this file, README.md, SETUP.md, LICENSE-MIT.txt, Brewfile, .macos, scripts/, .github/, `*.example` and .claude/.
