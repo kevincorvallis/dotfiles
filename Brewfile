@@ -69,7 +69,7 @@ cask "shottr"
 cask "stats"
 cask "soundsource"
 cask "tailscale-app"
-cask "jordanbaird-ice"   # menu bar manager
+cask "thaw@beta"         # menu bar manager for macOS 27 (Thaw 3)
 cask "finicky"           # routes links to a browser by rule
 cask "jiggler"
 # VoiceInk and Insang are not casks: they are built from their own repos (SETUP.md)
@@ -104,6 +104,7 @@ mas "Day One", id: 1055511498
 mas "KakaoTalk", id: 869223134
 mas "NordVPN", id: 905953485
 mas "WhatsApp", id: 310633997
-mas "Keynote", id: 409183694
-mas "Numbers", id: 409203825
-mas "Pages", id: 409201541
+# Current universal listings; the former Mac-only IDs are no longer available.
+mas "Keynote", id: 361285480
+mas "Numbers", id: 361304891
+mas "Pages", id: 361309726

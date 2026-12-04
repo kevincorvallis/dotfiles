@@ -112,7 +112,7 @@ func run() throws {
         throw Failure(message: "Cannot open Finder Favorites. Run this from a normal macOS terminal.")
     }
     let items = try snapshot(list)
-    guard !items.isEmpty else {
+    guard var lastItem = items.last else {
         throw Failure(message: "Finder Favorites is empty or inaccessible; no changes were made. If Finder shows Favorites, run this from a normal macOS terminal. Otherwise, add one Favorite in Finder before retrying.")
     }
     var existing = Set<String>()
@@ -158,9 +158,12 @@ func run() throws {
         if dryRun {
             print("Would add: \(portable(url))")
         } else {
-            guard LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast.takeUnretainedValue(), nil, nil, url as CFURL, nil, nil) != nil else {
+            // The virtual end-of-list marker is not an object Swift ARC can retain.
+            // Append after the last real item and advance it to preserve input order.
+            guard let inserted = LSSharedFileListInsertItemURL(list, lastItem, nil, nil, url as CFURL, nil, nil) else {
                 throw Failure(message: "Could not add \(portable(url)). Earlier additions may have succeeded; rerunning safely skips them.")
             }
+            lastItem = inserted
             print("Added: \(portable(url))")
         }
     }

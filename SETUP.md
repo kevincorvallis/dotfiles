@@ -244,7 +244,8 @@ Open each app once and grant what it asks for in System Settings → Privacy & S
 
 - **espanso, AeroSpace, Raycast:** Accessibility.
 - **Karabiner-Elements:** Input Monitoring, and allow its driver extension (General → Login Items & Extensions).
-- **Jiggler, Ice, Stats:** whatever each asks for on first launch.
+- **Thaw:** Accessibility and, on macOS 27, Menu Bar Layout Access. Screen Recording is optional for live icon previews. The Brewfile uses `thaw@beta` (Thaw 3) for macOS 27; use `thaw` (Thaw 2) on macOS 26.
+- **Jiggler, Stats:** whatever each asks for on first launch.
 
 Bootstrap seeds `karabiner.json` only when none exists. If Karabiner ran before step 8 and wrote its own file, `bash bootstrap.sh -n` reports drift and prints the `cp` command that takes the repo copy.
 
@@ -255,7 +256,8 @@ These apps keep their settings in their own stores, which hold accounts or licen
 - **Logi Options+:** on the old Mac, sign in to your Logi account in Options+ and turn on settings backup. On this Mac, sign in with the same account and restore the backup for each device. Fallback (untested): quit Options+ on both Macs, then copy `~/Library/Application Support/LogiOptionsPlus` across before its first launch here.
 - **Raycast:** Settings → Advanced → Export on the old Mac, Import here (or Cloud Sync). Never copy `~/.config/raycast`; it holds tokens.
 - **SoundSource:** enter the license from the purchase email. Its settings are in `com.rogueamoeba.soundsource` (below).
-- **Ice, Stats, SoundSource preferences:** on the old Mac, with each app quit, run `defaults export <domain> <file>.plist` for `com.jordanbaird.Ice`, `eu.exelban.Stats` and `com.rogueamoeba.soundsource`. Move the files on the transfer drive, then run `defaults import <domain> <file>.plist` here before opening the app. This is best-effort; reconfiguring by hand is the fallback.
+- **Thaw:** use its profile import/export to transfer your layout and settings.
+- **Stats, SoundSource preferences:** on the old Mac, with each app quit, run `defaults export <domain> <file>.plist` for `eu.exelban.Stats` and `com.rogueamoeba.soundsource`. Move the files on the transfer drive, then run `defaults import <domain> <file>.plist` here before opening the app. This is best-effort; reconfiguring by hand is the fallback.
 - **Finicky:** reads `~/.finicky.js`. Write a personal one here; the old Mac's routes work and school accounts, which is why it isn't in the repo.
 - **Claude Quick Actions:** copy the `.workflow` files in `~/Library/Services` across.
 - **Finder sidebar [agent]:** the personal Favorites list is deployed by bootstrap. Preview with `finder-favorites import ~/.config/finder/favorites.txt --dry-run`, then run the same command without `--dry-run`. It skips existing Favorites and missing folders, and appends new entries in file order. Existing sidebar order and built-in items stay unchanged. For a complete private export from the old Mac, see [README: Finder Favorites](README.md#finder-favorites). If the macOS API is unavailable, select each folder in Finder and press ctrl+cmd+T, then drag into order.
