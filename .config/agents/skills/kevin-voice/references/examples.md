@@ -117,9 +117,11 @@ Use these pairs to calibrate spoken cadence, length, punctuation, and what to st
 > **Blocking on this:** Looking at lines 142–158, failed alignment jobs are immediately resubmitted without a maximum attempt counter or exponential backoff. In production, a corrupted asset could cause an infinite retry loop and prevent terminal failure handling. Let me know what you think!
 
 **Kevin:**
-> Can we add a retry cap with backoff here and fail the workflow once attempts run out? Right now a job that keeps failing alignment looks like it'll requeue forever.
+> A failed alignment job goes straight back on the queue. I’d add backoff and cap the retries so one bad input can’t tie up a worker.
 
-*Why it works:* 2 plain-text sentences, spoken question-led ask, zero severity prefixes, headers, or dashes.
+For an open design choice:
+
+> Does the delay need to change in the same deploy as the query fix? If we can split them, we can finish the backfill before the next export uses the new delay.
 
 ---
 

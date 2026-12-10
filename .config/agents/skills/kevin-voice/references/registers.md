@@ -37,7 +37,8 @@ Two sub-registers. Do not mix them up.
 
 ### PR inline comments
 - **Shape:** 1 to 2 sentences, plain text. No markdown headers, no bold labels, no severity prefixes ("Blocking on this:", `[P1]`, `**Blocker:**`), no emoji, no dashes.
-- **Framing:** Helpful engineering-manager perspective, led with a practical spoken question ("Can we add a retry cap and backoff here before merging? Right now failed jobs keep requeuing, which can wedge a worker on bad input." or "Do we actually need raw user IDs here, or can we return counts/labels unless there's server-side role gating?").
+- **Findings:** Start with what you saw and say what you’d change. A concrete example often does both. Read the comments together and cut repeated openings like “Can we…”.
+- **Design questions:** Check the PR and ticket for the author’s reasoning. If a choice still needs context, name the choice and ask about the constraint or tradeoff that matters.
 - **Scope:** Focus on real blockers unless Kevin asks for nits. Separate approval on a clean PR from a concise inline hold on a PR with a real blocker. Never paste a multi-paragraph AI review dump into GitHub.
 
 ### PR descriptions
