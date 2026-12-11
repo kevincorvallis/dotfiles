@@ -6,7 +6,6 @@ import concurrent.futures
 import datetime as dt
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -23,6 +22,8 @@ import uuid
 DEFAULT_CLAUDE = "claude-fable-5-2-high"
 DEFAULT_GEMINI = "gemini-4-carbon-high"
 SCHEMA_VERSION = 1
+DEFAULT_REVIEW_TIMEOUT = 1800
+DEFAULT_IDLE_TIMEOUT = 600
 REVIEW_MODES = {
     "design": """Assess the proposed design's architecture, interfaces, invariants, tradeoffs,
 and alternatives against its stated objective. Identify missing assumptions and concrete
@@ -69,12 +70,22 @@ RECONCILE_SCHEMA = {
     "limitations": ["What these text-only reviews do not establish"],
 }
 DENIED_TOOLS = ["Shell(*)", "Write(**)", "Read(**)", "WebFetch(*)", "Mcp(*:*)"]
-# Cursor 2026.10.22 lists a legacy display name but reports a parameterized
-# display name at runtime (model manager + format-param-summary). This exact
-# mapping was observed in a pinned live run; it does not attest backend identity.
+# Cursor lists legacy display names but reports parameterized display names
+# at runtime (model manager + format-param-summary). These exact mappings were
+# observed in pinned runs and checked against each installed CLI's display path.
+# Keep CLI version, requested ID, catalogue label, and runtime label pinned.
+# A display mapping does not attest backend identity, context, or retention.
 KNOWN_RUNTIME_LABELS = {
     ("2026.10.22-27dcf5f", "claude-opus-5-5-medium", "claude opus 5.5 1m"):
         {"claude opus 5.5 300k medium"},
+    ("2026.11.22-e9042b2", "claude-fable-5-2-high", "claude fable 5.2 1m (no zdr)"):
+        {"claude fable 5.2 300k high"},
+    ("2026.11.22-e9042b2", "gemini-4-carbon-high", "gemini 4 carbon  high"):
+        {"gemini 4 carbon 300k high"},
+    ("2026.12.10-878bda3", "claude-fable-5-2-high", "claude fable 5.2 1m (no zdr)"):
+        {"claude fable 5.2 300k high"},
+    ("2026.12.10-878bda3", "gemini-4-carbon-high", "gemini 4 carbon high"):
+        {"gemini 4 carbon 300k high"},
 }
 
 
@@ -134,7 +145,7 @@ def terminate_group(proc):
     proc.wait()
 
 
-def execute(argv, cwd, stdout_path, stderr_path, timeout, env=None):
+def execute(argv, cwd, stdout_path, stderr_path, timeout, env=None, *, idle_timeout=None):
     started = now()
     child_env = dict(os.environ if env is None else env)
     # Cursor otherwise runs direnv export automatically when it is available.
@@ -154,7 +165,9 @@ def execute(argv, cwd, stdout_path, stderr_path, timeout, env=None):
                     "started_at": started, "finished_at": now()}
         proc = subprocess.Popen(argv, cwd=cwd, stdout=stdout, stderr=stderr,
                                 stdin=subprocess.DEVNULL, start_new_session=True, env=child_env)
-        deadline = time.monotonic() + timeout
+        last_output = time.monotonic()
+        output_size = 0
+        deadline = last_output + timeout
         status = "success"
         try:
             while proc.poll() is None:
@@ -162,10 +175,20 @@ def execute(argv, cwd, stdout_path, stderr_path, timeout, env=None):
                     status = "interrupted"
                     terminate_group(proc)
                     break
-                if time.monotonic() >= deadline:
+                current = time.monotonic()
+                if current >= deadline:
                     status = "timeout"
                     terminate_group(proc)
                     break
+                if idle_timeout is not None:
+                    size = os.fstat(stdout.fileno()).st_size
+                    if size != output_size:
+                        last_output = current
+                        output_size = size
+                    if current - last_output >= idle_timeout:
+                        status = "idle_timeout"
+                        terminate_group(proc)
+                        break
                 time.sleep(0.05)
         except BaseException:
             terminate_group(proc)
@@ -399,11 +422,16 @@ def reviewer(binary, name, model, model_label, prompt, workspace, output, timeou
             "mode": mode,
             "reported_model": None, "session_id": None, "cursor_version": version,
             "prompt_sha256": digest(prompt), "status": "starting", "started_at": now()}
+    idle_timeout = DEFAULT_IDLE_TIMEOUT if timeout is None else None
+    if timeout is None:
+        timeout = DEFAULT_REVIEW_TIMEOUT
+    meta.update(timeout_seconds=timeout, idle_timeout_seconds=idle_timeout)
     write_json(folder / "metadata.json", meta)
     try:
         argv = [binary, "-p", "--mode=ask", "--model", model, "--output-format", "stream-json",
                 "--workspace", str(workspace), "--trust", "--sandbox", "enabled", prompt]
-        meta.update(execute(argv, workspace, folder / "events.jsonl", folder / "stderr.log", timeout))
+        meta.update(execute(argv, workspace, folder / "events.jsonl", folder / "stderr.log", timeout,
+                            idle_timeout=idle_timeout))
         meta.update(partial_provenance(folder / "events.jsonl"))
         if meta["status"] != "success":
             raise RuntimeError("Reviewer process " + meta["status"])
@@ -418,8 +446,15 @@ def reviewer(binary, name, model, model_label, prompt, workspace, output, timeou
         if meta["model_verification"] == "known_runtime_label":
             meta["model_label_note"] = (
                 "Cursor's catalogue labels this selection " + model_label + "; this CLI version reports "
-                + init["model"] + ". The exact runtime label is a verified CLI display mapping, "
-                "not independent proof of backend identity or a 1M-token context window.")
+                + init["model"] + ". This exact, version-scoped CLI display mapping is "
+                "not independent proof of backend identity or context-window capacity. "
+                "The catalogue and runtime context labels remain separate evidence.")
+            meta["unverified_model_properties"] = ["backend_identity", "context_window_capacity",
+                                                   "data_retention_policy"]
+            if "(NO ZDR)" in model_label and "(NO ZDR)" not in init["model"]:
+                meta["model_label_note"] += (
+                    " The catalogue includes NO ZDR; the runtime label omits it. "
+                    "This mapping does not verify or change the data-retention policy.")
         if init.get("result_model") and model_verification(init["result_model"], model, model_label, version) == "unverified_runtime_label":
             meta["model_verification"] = "terminal_result_model_mismatch"
             raise ValueError("Terminal result reports a different model; refusing ambiguous provenance")
@@ -544,11 +579,13 @@ def main():
     review.add_argument("--output", help="New or empty private output directory")
     review.add_argument("--claude-model", help="Exact model ID in Cursor's live catalogue")
     review.add_argument("--gemini-model", help="Exact model ID in Cursor's live catalogue")
-    review.add_argument("--timeout", type=float, default=600, help="Timeout per reviewer in seconds (default: 600)")
+    review.add_argument("--timeout", type=float,
+                        help="Set a fixed time limit per reviewer in seconds. "
+                             f"By default, allow {DEFAULT_REVIEW_TIMEOUT}s total and {DEFAULT_IDLE_TIMEOUT}s without output.")
     review.add_argument("--no-reconcile", action="store_true", help="Skip the additional Claude synthesis")
     review.add_argument("--dry-run", action="store_true", help="Validate inputs and live model catalogue without invoking reviewers")
     args = parser.parse_args()
-    if args.command == "run" and (not math.isfinite(args.timeout) or args.timeout <= 0 or args.timeout > 86400):
+    if args.command == "run" and args.timeout is not None and not 0 < args.timeout <= 86400:
         parser.error("--timeout must be greater than zero and at most 86400 seconds")
     signal.signal(signal.SIGINT, lambda *_: STOP.set())
     signal.signal(signal.SIGTERM, lambda *_: STOP.set())

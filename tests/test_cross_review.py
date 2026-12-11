@@ -10,6 +10,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -531,6 +532,86 @@ class CrossReviewTests(unittest.TestCase):
                 self.assertEqual(metadata["reported_model"], self.scenario["reported_models"][requested])
                 self.assertEqual(self.json_output("gemini/metadata.json")["status"], "success")
 
+    def test_current_advisor_labels_complete_both_reviews_and_reconciliation(self):
+        claude, gemini = "claude-fable-5-2-high", "gemini-4-carbon-high"
+        self.scenario.update(
+            version="2026.11.22-e9042b2", models=[claude, gemini],
+            model_labels={claude: "Claude Fable 5.2 1M (NO ZDR)", gemini: "Gemini 4 Carbon  High"},
+            reported_models={claude: "Claude Fable 5.2 300K High", gemini: "Gemini 4 Carbon 300K High"})
+        result = self.run_review("--claude-model", claude, "--gemini-model", gemini)
+        self.assert_success(result)
+        for stage, requested in (("claude", claude), ("gemini", gemini), ("reconcile", claude)):
+            metadata = self.json_output(stage + "/metadata.json")
+            self.assertEqual(metadata["status"], "success")
+            self.assertEqual(metadata["requested_model"], requested)
+            self.assertEqual(metadata["catalogue_label"], self.scenario["model_labels"][requested])
+            self.assertEqual(metadata["reported_model"], self.scenario["reported_models"][requested])
+            self.assertEqual(metadata["model_verification"], "known_runtime_label")
+            self.assertEqual(metadata["unverified_model_properties"],
+                             ["backend_identity", "context_window_capacity", "data_retention_policy"])
+            note = metadata["model_label_note"]
+            self.assertIn("not independent proof", note)
+            if requested == claude:
+                self.assertIn("catalogue includes NO ZDR; the runtime label omits it", note)
+                self.assertIn("does not verify or change the data-retention policy", note)
+            self.assertIn(note, (self.output / stage / "review.md").read_text())
+
+    def test_december_advisor_labels_and_default_time_limits(self):
+        claude, gemini = "claude-fable-5-2-high", "gemini-4-carbon-high"
+        self.scenario.update(
+            version="2026.12.10-878bda3", models=[claude, gemini],
+            model_labels={claude: "Claude Fable 5.2 1M (NO ZDR)", gemini: "Gemini 4 Carbon High"},
+            reported_models={claude: "Claude Fable 5.2 300K High", gemini: "Gemini 4 Carbon 300K High"})
+        result = self.run_cli(["run", str(self.brief), "--output", str(self.output)])
+        self.assert_success(result)
+        for stage in ("claude", "gemini", "reconcile"):
+            metadata = self.json_output(stage + "/metadata.json")
+            self.assertEqual(metadata["model_verification"], "known_runtime_label")
+            self.assertEqual(metadata["timeout_seconds"], 1800)
+            self.assertEqual(metadata["idle_timeout_seconds"], 600)
+
+    def test_current_advisor_aliases_reject_changed_provenance(self):
+        for requested, label, reported in (
+                ("claude-fable-5-2-high", "Claude Fable 5.2 1M (NO ZDR)", "Claude Fable 5.2 300K High"),
+                ("gemini-4-carbon-high", "Gemini 4 Carbon  High", "Gemini 4 Carbon 300K High")):
+            variants = {
+                "cli-version": ("2026.11.23-e9042b2", requested, label, reported),
+                "requested-model": ("2026.11.22-e9042b2", requested + "-fast", label, reported),
+                "catalogue-label": ("2026.11.22-e9042b2", requested, label + " revised", reported),
+                "runtime-effort": ("2026.11.22-e9042b2", requested, label, reported.replace("High", "Medium")),
+                "runtime-context": ("2026.11.22-e9042b2", requested, label, reported.replace("300K", "1M")),
+                "runtime-family": ("2026.11.22-e9042b2", requested, label, reported.replace("Fable", "Opus").replace("Carbon", "Hydrogen")),
+                "runtime-provider": ("2026.11.22-e9042b2", requested, label, reported.replace("Claude", "Gemini").replace("Gemini 4", "Claude 4")),
+                "runtime-version": ("2026.11.22-e9042b2", requested, label, reported.replace("5.2", "5.1").replace("Gemini 4", "Gemini 3")),
+            }
+            for name, (version, selected, catalogue_label, runtime_label) in variants.items():
+                with self.subTest(model=requested, component=name):
+                    self.clear_fake_history()
+                    self.output = self.directory / (requested + "-" + name)
+                    self.configure_observed_model_label(version=version, requested=selected,
+                                                        catalogue=catalogue_label, reported=runtime_label)
+                    result = self.run_review("--claude-model", selected, "--no-reconcile")
+                    self.assert_failed(result)
+                    metadata = self.json_output("claude/metadata.json")
+                    self.assertEqual(metadata["model_verification"], "unverified_runtime_label")
+                    self.assertEqual(metadata["reported_model"], runtime_label)
+                    self.assertFalse(any(call["stage"] == "reconcile" for call in self.calls("model")))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Large argv check targets the macOS runner")
+    def test_large_brief_reaches_both_reviewers_and_reconciliation_intact(self):
+        # macOS exec's combined argument/environment budget is 1 MiB on this host.
+        # This exercises the planned 150–250 KB review packet without paid calls.
+        self.brief.write_text("Synthetic code context.\n" * 14000)
+        result = self.run_review()
+        self.assert_success(result)
+        prompt = (self.output / "prompt.txt").read_text()
+        self.assertGreater(len(prompt.encode()), 300_000)
+        for call in self.calls("model"):
+            self.assertIn(self.brief.read_text(), call["arguments"][-1])
+        for name in ("claude", "gemini"):
+            metadata = self.json_output(name + "/metadata.json")
+            self.assertEqual(metadata["prompt_sha256"], hashlib.sha256(prompt.encode()).hexdigest())
+
     def test_catalogue_current_and_default_suffixes_do_not_change_model_identity(self):
         for index, suffix in enumerate((" (current)", " (default)", " (current, default)",
                                         " (default, current)")):
@@ -581,8 +662,25 @@ class CrossReviewTests(unittest.TestCase):
         self.assertIn("Synthetic call started", (self.output / "gemini/stderr.log").read_text())
         self.assertIn("fixture-" + GEMINI_MODEL,
                       (self.output / "gemini/events.jsonl").read_text())
-        self.assertIn("timeout", json.dumps(self.json_output("gemini/metadata.json")).lower())
+        metadata = self.json_output("gemini/metadata.json")
+        self.assertEqual(metadata["status"], "timeout")
+        self.assertEqual(metadata["timeout_seconds"], 1)
+        self.assertIsNone(metadata["idle_timeout_seconds"])
         self.assertFalse(any(call["stage"] == "reconcile" for call in self.calls("model")))
+
+    def test_idle_timer_extends_on_output_but_total_time_stays_bounded(self):
+        execute = runpy.run_path(str(RUNNER))["execute"]
+        cases = [
+            ("silent", "import time; time.sleep(20)", 5, "idle_timeout"),
+            ("active", "import time\nfor _ in range(12):\n print('.', flush=True); time.sleep(0.08)", 5, "success"),
+            ("over-limit", "import time\nwhile True:\n print('.', flush=True); time.sleep(0.08)", 1, "timeout"),
+        ]
+        for name, program, timeout, expected in cases:
+            with self.subTest(name=name):
+                result = execute([sys.executable, "-c", program], self.directory,
+                                 self.directory / (name + ".out"), self.directory / (name + ".err"),
+                                 timeout, self.environment, idle_timeout=0.5)
+                self.assertEqual(result["status"], expected)
 
     def test_timeout_also_stops_a_cli_child_process(self):
         self.scenario["behaviors"] = {GEMINI_MODEL: "child-timeout"}
