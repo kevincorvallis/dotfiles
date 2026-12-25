@@ -1,3 +1,10 @@
+---
+description: Use when Kevin asks to record an architecture decision (ADR) in the current repo.
+argument-hint: "<title or context>"
+---
+
+If this project has its own `.claude/commands/adr.md`, open that file with the Read tool and follow it instead of this one.
+
 Create a new Architecture Decision Record. Portable across repos — detects the decisions folder or falls back sensibly.
 
 ## Instructions

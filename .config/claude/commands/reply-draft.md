@@ -1,48 +1,33 @@
-Draft a delta-only Slack/PR/Jira reply in Kevin's voice. Default to DRAFT, never auto-send.
-
-## Instructions
-
-1. **Read the trigger from `$ARGUMENTS`**. Three shapes:
-   - Pasted quoted message → reply to it.
-   - URL (PR comment, thread) → fetch the comment first, then reply.
-   - Just person + topic → compose a fresh outbound message, no inbound.
-
-2. **Classify the target surface** — Slack DM / Slack channel / GitHub PR comment / PR description / Jira comment. Voice is the same; formatting differs (Slack ≠ Markdown ≠ Jira wiki).
-
-3. **Apply Kevin's voice rules**:
-   - **No emojis** unless the thread already has them (mirror, don't introduce).
-   - **Delta-only**: don't restate what they said; lead with the net-new bit.
-   - **One ask per message** — 3 asks = 3 messages, or a numbered list (max 3).
-   - **Lowercase, casual** for Slack; **sentence case** for PR/Jira; **prose** for descriptions.
-   - No corporate filler ("hope this finds you well", "circling back", "per my last message").
-   - Human vibes — don't open with "Great question!", don't over-use em-dashes, don't bullet a 2-sentence reply.
-
-4. **Generate 1-3 variants** only if genuinely ambiguous, each with a 1-line reasoning header. Otherwise a single draft.
-
-5. **Output**:
-```markdown
-## Draft (target: <Slack/PR/Jira>)
-
-> [the reply, exactly as it would be pasted]
-
 ---
-**Why this shape**: <1 sentence>
-**What I dropped**: <1 line on context deliberately left out>
+description: Use when Kevin asks what to reply, or wants a Slack message, PR comment or Jira comment written for him. Drafts only; never sends.
+argument-hint: "<pasted message | URL | person + topic> [--save-draft]"
+---
+
+If this project has its own `.claude/commands/reply-draft.md`, read it too. Use what it says about people, places and tools. This file decides voice, layout and sending.
+
+Draft one reply that Kevin can paste.
+
+1. Get the message. For pasted text, reply to it. For a URL, fetch the comment and its thread. For a person and a topic, write a first message.
+2. Load the `kevin-voice` skill. It decides wording, length and casing for the surface.
+3. Say only what is new to the reader. Use an emoji only if the thread already has one.
+4. Keep Kevin's promises his own. The message may ask for work, a date or an approval he hasn't given. Then say what is true now, and put the open point under "Needs you".
+
+Write a second draft only when the message can be read two ways that need different answers.
+
+## Output
+
+```markdown
+**Draft for <person, surface>**
+
+> <the reply, exactly as he would paste it>
+
+**Left out:** <facts dropped that he may want back, or "nothing">
+**Needs you:** <decisions or facts only he has, or "nothing">
 ```
 
-6. **Send gate** — DO NOT send. The user must explicitly say "send"/"post"/"submit" with a clear target. Optional: if target is Slack and `$ARGUMENTS` ends with `--save-draft`, use the Slack `_draft` tool variant (never the direct send) and return the draft id.
+## Sending
 
-## Hard rules
-
-- **Default to DRAFT.** Only an explicit send verb + clear target authorizes a real send.
-- **Mirror tone, don't introduce** — match the inbound's emoji/casing/register.
-- **Quote primary text** when the reply hinges on something specific they said; don't paraphrase.
-- **No user-id mentions** in drafts — use plain bold names until the user authorizes real mentions.
-- **Don't promise work Kevin hasn't committed to** — conservative default ("let me check" over "yes, Friday").
-
-## When NOT to use this
-
-- Long-form writeup → write it inline as a doc, not a reply. Decision record → `/adr`.
+Show the draft and stop. Send only after Kevin says "send" or "post" and names the place. With `--save-draft` and a Slack target, save it with the Slack draft tool and give the link. Write plain names, not user IDs or @mentions, until he asks for a real mention.
 
 ## Input
 $ARGUMENTS

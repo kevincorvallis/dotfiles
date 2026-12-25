@@ -25,6 +25,10 @@
 		<string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:__HOME__/bin:__HOME__/.local/bin</string>
 	</dict>
 
+	<!-- Without this, reading a file that iCloud has offloaded fails with "Resource deadlock avoided". -->
+	<key>MaterializeDatalessFiles</key>
+	<true/>
+
 	<key>StandardOutPath</key>
 	<string>__HOME__/Library/Logs/obsidian-sync.log</string>
 	<key>StandardErrorPath</key>

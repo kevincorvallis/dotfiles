@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: bootstrap.sh (launchagents flag) replaces __HOME__ with $HOME (launchd does not expand ~). -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.kevincorvallis.skill-check</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>__HOME__/bin/skill-check</string>
+		<string>--notify</string>
+	</array>
+
+	<!-- Mondays 09:00. If the Mac was asleep, launchd runs it once on wake. It only reads, and it
+	     needs no sign-in. A notification appears when it finds a fault. -->
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Weekday</key><integer>1</integer>
+		<key>Hour</key><integer>9</integer>
+		<key>Minute</key><integer>0</integer>
+	</dict>
+
+	<!-- Without this, reading a file that iCloud has offloaded fails with "Resource deadlock avoided". -->
+	<key>MaterializeDatalessFiles</key>
+	<true/>
+
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/skill-check.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/skill-check.log</string>
+</dict>
+</plist>

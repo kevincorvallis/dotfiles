@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""skill-check — find Claude Code skills and commands that can't work as written.
+
+Usage: skill-check [--project DIR ...] [--notify]
+       skill-check --tree DIR
+
+With no --project, it reads project folders from ~/.config/skill-check/projects,
+one per line. --tree checks one .claude-shaped folder in a repo and nothing in ~.
+--notify also shows a macOS notification when there is a fault.
+
+Faults:
+  hidden           a personal skill hides a different project copy of the same name
+  never-loads      a file or folder in skills/ that Claude Code does not load
+  description      no description Claude can use, or one over the listing limit
+  dead-path        a ~/ path in the text that does not exist
+  missing-project  a listed project folder that is not there
+  unreadable       a skill file that would not open
+
+A personal command may share a name with a project command if its text names
+`.claude/commands/NAME.md` or `.claude/skills/NAME/`, so that Claude reads the project copy.
+Claude Code covers the rest: `claude plugin validate`, /skill-doctor, /doctor prompt-audit.
+
+Exit: 0 clean, 1 faults, 2 usage error. It only reads.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+LIMIT = 1536  # characters of description that Claude Code lists
+MANAGED = {"synced"}  # filled by the desktop app
+CODE = re.compile(r"`([^`\n]+)`")
+PLACEHOLDER = re.compile(r"[<>*{}$\[\]]|YYYY|NNN|\.\.\.|…")
+OPTIONAL = re.compile(r"\b(when available|if (it|they|that file) exists?|when it exists)\b", re.I)
+
+
+def short(path):
+    return str(path).replace(str(Path.home()), "~", 1)
+
+
+def read(path):
+    """Return the text, or None: iCloud can offload a file, and a background job may not fetch it."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def split(text):
+    """Return (frontmatter lines, body)."""
+    lines = text.splitlines()
+    if lines and lines[0].strip() == "---":
+        for i, line in enumerate(lines[1:], 1):
+            if line.strip() == "---":
+                return lines[1:i], "\n".join(lines[i + 1:])
+    return [], text
+
+
+def description(text):
+    """The text Claude Code lists: the description field, else the first line of the body."""
+    front, body = split(text)
+    for i, line in enumerate(front):
+        if line.startswith("description:"):
+            value = line.partition(":")[2].strip()
+            if re.fullmatch(r"[>|][+-]?\d?", value):
+                value = ""
+            for more in front[i + 1:]:
+                if more.strip() and not more[0].isspace():
+                    break
+                value += " " + more.strip()
+            value = value.strip()
+            if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            return value
+    return next((line.strip() for line in body.splitlines() if line.strip()), "")
+
+
+def entries(base):
+    """Map each name to its file, as Claude Code resolves it: a skill beats a command."""
+    found = {}
+    for path in sorted((base / "commands").glob("*.md")):
+        found[path.stem] = path
+    for path in sorted((base / "skills").glob("*/SKILL.md")):
+        if not path.parent.name.startswith("."):
+            found[path.parent.name] = path
+    return found
+
+
+def never_loads(base):
+    skills = base / "skills"
+    if not skills.is_dir():
+        return
+    for path in sorted(skills.iterdir()):
+        if path.name.startswith(".") or path.name in MANAGED:
+            continue
+        if path.is_dir() and not (path / "SKILL.md").is_file():
+            yield path, "the folder has no SKILL.md"
+        elif path.is_file() and path.suffix == ".md":
+            yield path, "a skill is a folder with a SKILL.md in it"
+
+
+def dead_paths(text):
+    """Yield each `~/path` in code marks that is not there. Skips placeholders and optional files."""
+    seen = set()
+    for line in text.splitlines():
+        if OPTIONAL.search(line):
+            continue
+        for code in CODE.findall(line):
+            at = code.find("~/")
+            if at < 0 or (at and code[at - 1] not in " \"'(="):
+                continue
+            path = code[at:].replace("\\ ", " ").rstrip("\"').,:;")
+            if PLACEHOLDER.search(path) or path.startswith("~/.local/state/"):
+                continue  # a pattern, or a file the skill writes at run time
+            # The mark may hold a whole command: accept any leading part that exists.
+            words = path.split(" ")
+            parts = [" ".join(words[:n]) for n in range(len(words), 0, -1)]
+            if not any(Path(p).expanduser().exists() for p in parts) and words[0] not in seen:
+                seen.add(words[0])
+                yield words[0]
+
+
+def defers(text, name):
+    return re.search(r"\.claude/(commands/%s\.md|skills/%s/)" % ((re.escape(name),) * 2), text) is not None
+
+
+def check_base(base, faults, home_paths):
+    found = entries(base)
+    for path, why in never_loads(base):
+        faults.append((path, "never-loads", why))
+    for name, path in found.items():
+        text = read(path)
+        if text is None:
+            faults.append((path, "unreadable", "could not open the file"))
+            continue
+        listed = description(text)
+        if not listed or listed[0] in ">#`|<!":
+            faults.append((path, "description", "Claude lists %r; add a description field" % listed[:40]))
+        elif len(listed) > LIMIT:
+            faults.append((path, "description", "%d characters (limit %d)" % (len(listed), LIMIT)))
+        if home_paths:
+            for dead in dead_paths(text):
+                faults.append((path, "dead-path", dead))
+    return found
+
+
+def check_project(folder, personal, faults):
+    base = folder / ".claude"
+    if not base.is_dir():
+        faults.append((folder, "missing-project", "no .claude folder in %s" % short(folder)))
+        return 0
+    found = check_base(base, faults, True)
+    for name in sorted(set(found) & set(personal)):
+        mine, theirs = read(personal[name]), read(found[name])
+        if None in (mine, theirs):
+            continue  # already reported as unreadable
+        if mine != theirs and not defers(mine, name):
+            faults.append((personal[name], "hidden", "/%s hides %s" % (name, short(found[name]))))
+    return len(found)
+
+
+def listed_projects():
+    conf = Path.home() / ".config" / "skill-check" / "projects"
+    if not conf.is_file():
+        return []
+    lines = (line.strip() for line in conf.read_text(encoding="utf-8").splitlines())
+    return [Path(line).expanduser() for line in lines if line and not line.startswith("#")]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--project", action="append", type=Path, metavar="DIR")
+    parser.add_argument("--tree", type=Path, metavar="DIR")
+    parser.add_argument("--notify", action="store_true")
+    args = parser.parse_args()
+
+    faults = []
+    if args.tree:
+        if not args.tree.is_dir():
+            parser.error("no such folder: %s" % args.tree)
+        count = len(check_base(args.tree, faults, False))
+    else:
+        personal = check_base(Path.home() / ".claude", faults, True)
+        count = len(personal)
+        for folder in args.project or listed_projects():
+            count += check_project(folder.expanduser(), personal, faults)
+
+    for path, kind, detail in faults:
+        print("%s: %s: %s" % (short(path), kind, detail))
+    summary = "skill-check: %d file%s read, %d fault%s" % (
+        count, "" if count == 1 else "s", len(faults), "" if len(faults) == 1 else "s")
+    print(summary)
+    if faults and args.notify:
+        subprocess.run(["/usr/bin/osascript", "-e", 'display notification "%s" with title "skill-check"'
+                        % summary.partition(": ")[2]], check=False)
+    return 1 if faults else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

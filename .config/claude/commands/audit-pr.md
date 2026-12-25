@@ -1,3 +1,10 @@
+---
+description: Use when Kevin asks for a convention audit of a PR before it is marked ready, with several agents and named lenses. For a normal bug review use /code-review.
+argument-hint: "[PR number]"
+---
+
+If this project has its own `.claude/commands/audit-pr.md`, open that file with the Read tool and follow it instead of this one.
+
 Multi-agent convention audit on a PR. Dispatches parallel agents against named patterns (conventions, security/correctness, per-author style) and synthesizes findings into an action list. Optional follow-up commit + PR description fix, gated by user confirmation. Repo-agnostic.
 
 ## When to use

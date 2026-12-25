@@ -322,7 +322,7 @@ class CrossReviewTests(unittest.TestCase):
         manifest = json.dumps(self.json_output("manifest.json"))
         self.assertIn(CLAUDE_MODEL, manifest)
         self.assertIn(GEMINI_MODEL, manifest)
-        self.assertEqual(self.json_output("manifest.json")["mode"], "design")
+        self.assertEqual(self.json_output("manifest.json")["mode"], "adversarial")
         self.assertEqual((self.output / "brief.md").read_text(), self.brief.read_text())
         self.assertIn("Synthetic synthesis", (self.output / "report.md").read_text())
         synthesis_prompt = "\n".join(reconciliations[0]["arguments"])
@@ -557,11 +557,11 @@ class CrossReviewTests(unittest.TestCase):
             self.assertIn(note, (self.output / stage / "review.md").read_text())
 
     def test_december_advisor_labels_and_default_time_limits(self):
-        claude, gemini = "claude-fable-5-2-high", "gemini-4-carbon-high"
+        claude, gemini = "claude-fable-5-2-max", "gemini-4-carbon-high"
         self.scenario.update(
-            version="2026.12.10-878bda3", models=[claude, gemini],
-            model_labels={claude: "Claude Fable 5.2 1M (NO ZDR)", gemini: "Gemini 4 Carbon High"},
-            reported_models={claude: "Claude Fable 5.2 300K High", gemini: "Gemini 4 Carbon 300K High"})
+            version="2026.12.15-99da7c2", models=[claude, gemini],
+            model_labels={claude: "Claude Fable 5.2 1M Max (NO ZDR)", gemini: "Gemini Carbon High"},
+            reported_models={claude: "Claude Fable 5.2 300K Max", gemini: "Gemini Carbon 300K High"})
         result = self.run_cli(["run", str(self.brief), "--output", str(self.output)])
         self.assert_success(result)
         for stage in ("claude", "gemini", "reconcile"):
@@ -569,6 +569,22 @@ class CrossReviewTests(unittest.TestCase):
             self.assertEqual(metadata["model_verification"], "known_runtime_label")
             self.assertEqual(metadata["timeout_seconds"], 1800)
             self.assertEqual(metadata["idle_timeout_seconds"], 600)
+
+    def test_gpt_and_gemini_pair_runs_without_a_claude_reviewer(self):
+        gpt, gemini = "gpt-6.3-astra-max", "gemini-4-carbon-high"
+        self.scenario.update(
+            version="2026.12.15-99da7c2", models=[gpt, gemini],
+            model_labels={gpt: "GPT-6.3 Astra Max", gemini: "Gemini Carbon High"},
+            reported_models={gpt: "GPT-6.3 Astra 272K Max", gemini: "Gemini Carbon 300K High"})
+        result = self.run_cli(["run", str(self.brief), "--output", str(self.output), "--no-reconcile",
+                               "--primary-model", gpt, "--secondary-model", gemini])
+        self.assert_success(result)
+        self.assertEqual({call["model"] for call in self.calls("model")}, {gpt, gemini})
+        for stage, requested in (("gpt", gpt), ("gemini", gemini)):
+            metadata = self.json_output(stage + "/metadata.json")
+            self.assertEqual(metadata["requested_model"], requested)
+            self.assertEqual(metadata["model_verification"], "known_runtime_label")
+        self.assertFalse((self.output / "claude").exists())
 
     def test_current_advisor_aliases_reject_changed_provenance(self):
         for requested, label, reported in (
@@ -592,7 +608,9 @@ class CrossReviewTests(unittest.TestCase):
                                                         catalogue=catalogue_label, reported=runtime_label)
                     result = self.run_review("--claude-model", selected, "--no-reconcile")
                     self.assert_failed(result)
-                    metadata = self.json_output("claude/metadata.json")
+                    # Two reviewers of one family are filed as primary and secondary.
+                    slot = "claude" if selected.startswith("claude") else "primary"
+                    metadata = self.json_output(slot + "/metadata.json")
                     self.assertEqual(metadata["model_verification"], "unverified_runtime_label")
                     self.assertEqual(metadata["reported_model"], runtime_label)
                     self.assertFalse(any(call["stage"] == "reconcile" for call in self.calls("model")))

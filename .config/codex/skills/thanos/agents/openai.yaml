@@ -1,4 +1,4 @@
 interface:
   display_name: "Thanos"
-  short_description: "Fable 5.2 + Gemini Carbon for independent advice"
-  default_prompt: "Use $thanos to get independent Claude Fable 5.2 and Gemini 4 Carbon advice on this task and resolve disagreements using evidence."
+  short_description: "Adversarial review with Fable 5.2 Max and Carbon High"
+  default_prompt: "Use $thanos for independent adversarial reviews by Claude Fable 5.2 Max and Gemini 4 Carbon High. Test the strongest counterexample against the evidence and give the smallest fix and a decisive test."

@@ -1,3 +1,10 @@
+---
+description: Use when Kevin asks to list recent Claude Code sessions for this project and pick one to continue.
+argument-hint: "[text to match]"
+---
+
+If this project has its own `.claude/commands/resume.md`, open that file with the Read tool and follow it instead of this one.
+
 List recent Claude Code sessions for this project so you can pick one to continue.
 
 ## Instructions

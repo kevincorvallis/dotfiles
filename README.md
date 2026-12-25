@@ -22,7 +22,7 @@ Keep the clone at `~/code/personal/dotfiles`: `$DOTFILES` and the `edit` alias d
 | Repo path | Deployed to |
 |---|---|
 | `.zshrc` `.exports` `.aliases` `.functions` `.gitconfig` `.gitignore` `.vimrc` `.vim/` `.tmux.conf` `.curlrc` `.inputrc` `.hushlogin` | `~/` |
-| `bin/` (agent-prune, agent-sessions, cheatsheet, cross-review, disk-clean, finder-favorites, harness-repair, obsidian-sync, prose-lint) | `~/bin/` |
+| `bin/` (agent-prune, agent-sessions, cheatsheet, cross-review, disk-clean, finder-favorites, harness-repair, obsidian-sync, prose-lint, skill-check) | `~/bin/` |
 | `.config/ghostty/config`, plus `hosts/<LocalHostName>` if it exists | `~/Library/Application Support/com.mitchellh.ghostty/config` |
 | `.config/aerospace/`, `.config/starship/`, `.config/atuin/` | `~/.config/…` |
 | `.config/karabiner/karabiner.json` (only if absent: Karabiner rewrites it) | `~/.config/karabiner/` |
@@ -61,6 +61,17 @@ To keep a file as it is on one Mac, list it in `~/.config/dotfiles/skip`. Write 
 - Private phrases go in `~/.config/prose-lint/phrases.txt`, one per line, as `phrase` or `phrase => plain word`.
 
 It needs only python3 and runs on the macOS system Python. It reports and never blocks anything.
+
+## skill-check
+
+`skill-check [--project DIR ...] [--notify]` finds Claude Code skills and commands that can't work as written. It only reads.
+
+- `hidden`: a personal command and a project command share a name, so Claude Code never loads the project one.
+- `never-loads`: a file in `skills/` that is not a `NAME/SKILL.md`.
+- `description`: no description that Claude can use, or one over the listing limit.
+- `dead-path`: a `~/` path in the text that does not exist.
+
+List your project folders in `~/.config/skill-check/projects`, one per line. `--tree DIR` checks one folder in a repo; `scripts/check.sh` uses it. The `skill-check` LaunchAgent runs it every Monday and notifies you of a fault. Use `claude plugin validate` and `/skill-doctor` for the rest.
 
 ## harness-repair
 

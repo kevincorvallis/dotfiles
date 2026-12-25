@@ -289,6 +289,33 @@ else
 	done
 fi
 
+# skill-check runs from launchd on the macOS system python3 (3.9), so test it there too.
+if [ ! -f tests/test_skill_check.py ]; then
+	fail "skill-check: behavioral test suite missing"
+elif ! have "$py"; then
+	skip "skill-check tests: python3 not installed"
+else
+	for p in "$py" /usr/bin/python3; do
+		if [ "$p" = /usr/bin/python3 ] && { [ ! -x "$p" ] || [ "$(command -v "$py")" = "$p" ]; }; then
+			continue
+		fi
+		if "$p" -B -I -m unittest discover -s tests -p 'test_skill_check.py' > "$T/err" 2>&1; then
+			pass "skill-check behavioral tests ($("$p" -c 'import platform; print("python " + platform.python_version())'))"
+		else
+			fail "skill-check behavioral tests ($p)"
+			indent "$T/err"
+		fi
+	done
+	for tree in .config/claude .config/agents .config/codex .claude; do
+		if "$py" -B -I bin/skill-check --tree "$tree" > "$T/err" 2>&1; then
+			pass "skill-check $tree"
+		else
+			fail "skill-check $tree"
+			indent "$T/err"
+		fi
+	done
+fi
+
 # harness-repair has no dependencies, so it must also run on the macOS system python3 (3.9).
 if [ ! -f tests/test_harness_repair.py ]; then
 	fail "harness-repair: behavioral test suite missing"
@@ -542,6 +569,7 @@ bin/disk-clean
 bin/finder-favorites
 bin/cross-review
 bin/prose-lint
+bin/skill-check
 .config/finder/favorites.txt
 .config/starship/starship.toml
 .config/aerospace/aerospace.toml

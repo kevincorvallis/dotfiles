@@ -303,10 +303,12 @@ bash bootstrap.sh -n --launchagents   # preview
 bash bootstrap.sh -f --launchagents
 ```
 
-This repeats the normal deploy, then installs and loads two agents:
+This repeats the normal deploy, then installs and loads four agents:
 
 - **`com.kevincorvallis.disk-clean`** runs `~/bin/disk-clean clean` daily at 07:00, and also at load, so the first run starts right away. It clears package caches, Xcode DerivedData, Docker images older than 72h and unavailable simulators. Run `disk-clean check` first to see what it would remove.
 - **`com.kevincorvallis.obsidian-sync`** commits and pushes the Obsidian vault daily at 18:00. Run it on one Mac only, and only after the vault folder is set to Keep Downloaded and `git fsck` passes inside it.
+- **`com.kevincorvallis.agent-prune`** runs `~/bin/agent-prune` daily at 12:30. It deletes chat logs idle for more than 30 days. You cannot get them back.
+- **`com.kevincorvallis.skill-check`** runs `~/bin/skill-check --notify` on Mondays at 09:00. It reads your skills and project folders, and shows a notification when one is broken.
 
 To keep obsidian-sync off this Mac, unload it with `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.kevincorvallis.obsidian-sync.plist`. A later `--launchagents` run loads it again.
 
