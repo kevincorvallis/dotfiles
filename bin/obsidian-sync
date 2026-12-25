@@ -1,33 +1,60 @@
 #!/bin/zsh
-# obsidian-sync — commit the Obsidian vault's git repo, rebase onto the remote, push.
+# obsidian-sync — commit the Obsidian vault, merge what GitHub has, push.
 # launchd: com.kevincorvallis.obsidian-sync (daily 18:00; installed by `bootstrap.sh --launchagents`).
-# Log: ~/Library/Logs/obsidian-sync.log. Override the repo path with OBSIDIAN_VAULT=<path>.
+# Log: ~/Library/Logs/obsidian-sync.log.
 #
-# Run it on exactly one machine: iCloud syncs .git too, so two machines committing will race.
-# Local edits are committed first, so a failed pull or push never loses them. Every git failure
-# exits non-zero, logs a message and posts a macOS banner; a rebase conflict is aborted (local
-# commits are kept) and needs a manual `git pull --rebase` in the vault.
+# The vault is in iCloud, but its git folder must not be: iCloud offloads .git files and lets a
+# second Mac write them. The git folder is ~/.local/share/obsidian-sync/vault.git. Run git on the
+# vault with `git --git-dir ~/.local/share/obsidian-sync/vault.git ...`.
+# Override the paths with OBSIDIAN_VAULT and OBSIDIAN_GIT_DIR. Run this on exactly one Mac.
+#
+# Local edits are committed first, so a failed merge or push never loses them. It merges and does
+# not rebase: a rebase deletes and recreates new notes in iCloud. A conflict changes no note.
+# Every failure exits non-zero, logs a message and posts a macOS banner.
 
 setopt no_unset pipe_fail
+zmodload -F zsh/stat b:zstat
 export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$HOME/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 REPO="${OBSIDIAN_VAULT:-$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents}"
+GITDIR="${OBSIDIAN_GIT_DIR:-$HOME/.local/share/obsidian-sync/vault.git}"
+MAX_MB=50 # GitHub rejects a push with a file over 100 MB, and then every later push
 
 log() { print -r -- "$(date '+%F %T') obsidian-sync: $*"; }
-notify() { osascript -e "display notification \"$1\" with title \"obsidian-sync\"" > /dev/null 2>&1 || true; }
+notify() {
+    osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "obsidian-sync"' \
+        -e 'end run' -- "$1" > /dev/null 2>&1 || log "could not post the notification"
+}
 fail() {
-    notify "FAILED: $* (see ~/Library/Logs/obsidian-sync.log)"
     log "FAILED: $*"
-    log "If git said 'Resource deadlock avoided', iCloud has evicted files under .git:"
-    log "mark the vault folder Keep Downloaded in Finder, run 'git fsck' in it, then retry."
+    notify "FAILED: $* (see ~/Library/Logs/obsidian-sync.log)"
     exit 1
 }
 
 cd "$REPO" 2> /dev/null || fail "vault not found: $REPO"
-git rev-parse --git-dir > /dev/null || fail "not a git repo: $REPO"
+[[ -d $GITDIR ]] || fail "git folder not found: $GITDIR"
+export GIT_DIR="$GITDIR" GIT_WORK_TREE="$REPO"
+git rev-parse --git-dir > /dev/null || fail "not a git folder: $GITDIR"
+
+# When git cannot read .gitignore it drops the rules and says nothing, and `git add -A` then takes
+# keys and work output. iCloud can offload that file, so keep the committed rules on local disk too.
+if git cat-file -e HEAD:.gitignore 2> /dev/null; then
+    mkdir -p "$GIT_DIR/info" && git show HEAD:.gitignore > "$GIT_DIR/info/exclude.new" \
+        && mv "$GIT_DIR/info/exclude.new" "$GIT_DIR/info/exclude" || fail "cannot save the ignore rules (is the disk full?)"
+fi
+# Read it with git: under launchd, macOS lets git read the vault but refuses cat and zsh.
+while IFS= read -r -d '' f; do
+    [[ ! -e $f ]] || git hash-object --no-filters -- "$f" > /dev/null || fail "cannot read $f, nothing committed (is the disk full?)"
+done < <(git ls-files -z -- .gitignore '*/.gitignore')
 
 st=$(git status --porcelain) || fail "git status"
 if [[ -n $st ]]; then
+    big=()
+    while IFS= read -r -d '' f; do
+        [[ -f $f && ! -L $f ]] && (( $(zstat +size -- "$f") > MAX_MB * 1000000 )) && big+=("$f")
+    done < <(git ls-files -z --modified --others --exclude-standard)
+    (( ${#big} == 0 )) || fail "${#big} file(s) over ${MAX_MB} MB, nothing committed. Move or ignore: ${big[1]}"
+
     added=$(print -r -- "$st" | grep -c '^??')
     modified=$(print -r -- "$st" | grep -vc '^??')
     git add -A || fail "git add"
@@ -35,11 +62,16 @@ if [[ -n $st ]]; then
     log "committed: ${added} added, ${modified} modified"
 fi
 
-git rev-parse -q --verify '@{u}' > /dev/null \
-    || fail "no upstream branch set; run 'git push -u origin <branch>' in the vault once (commits are saved locally)"
-if ! git pull -q --rebase; then
-    git rebase --abort 2> /dev/null
-    fail "git pull --rebase (commits are saved locally; on a conflict run 'git pull --rebase' in the vault and resolve it)"
+git rev-parse -q --verify '@{u}' > /dev/null || fail "no upstream branch set in $GITDIR"
+git fetch -q || fail "git fetch (commits are saved locally)"
+if (( $(git rev-list --count 'HEAD..@{u}') )); then
+    conflicts=$(git merge-tree --write-tree --name-only --no-messages HEAD '@{u}' | tail -n +2)
+    [[ -z $conflicts ]] || fail "merge conflict with GitHub, no note changed: ${conflicts//$'\n'/, }"
+    if ! git merge -q --no-edit '@{u}'; then
+        git merge --abort 2> /dev/null
+        fail "git merge (commits are saved locally)"
+    fi
+    log "merged new commits from GitHub"
 fi
 
 ahead=$(git rev-list --count '@{u}..HEAD') || fail "git rev-list @{u}..HEAD"
