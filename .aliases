@@ -164,5 +164,8 @@ wattsw() {
 }
 
 # YouTube downloader: prefer H.264 (plays everywhere), fall back to any codec, merge to mp4 (needs ffmpeg)
-yt() { yt-dlp --no-playlist -f "bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b" --merge-output-format mp4 "$@"; }
+yt() {
+	if [[ "$1" == mp3 ]]; then shift; ytmp3 "$@"; return; fi
+	yt-dlp --no-playlist -f "bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b" --merge-output-format mp4 "$@"
+}
 ytmp3() { yt-dlp -x --audio-format mp3 --no-playlist "$@"; }
